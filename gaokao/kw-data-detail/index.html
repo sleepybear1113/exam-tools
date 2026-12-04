@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学选考考点考务数据统计（考点明细）</title>
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app" class="app" v-cloak :data-density="density">
+
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="header-text">
+                <h1>学选考考点考务数据统计（考点明细）</h1>
+                <p>拖入考点考务数据统计 Excel（.xls / .xlsx），自动生成人数、考场数、尾数及县区汇总共 5 张表。文件只在当前浏览器内解析，不上传任何服务器。</p>
+            </div>
+            <a class="back-link" href="../../index.html">← 返回工具合集</a>
+        </div>
+    </header>
+
+    <main class="app-main">
+
+        <!-- 操作条（置顶吸顶） -->
+        <section class="action-bar">
+            <button type="button" class="btn btn-primary" :disabled="!ready || busy" @click="exportExcel">
+                导出 Excel（.xlsx）
+            </button>
+            <span class="export-name" v-if="ready" :title="'导出文件名沿用导入文件名'">{{ exportName }}</span>
+            <span class="export-name muted" v-else>导入文件后可导出单个工作表</span>
+
+            <div class="density" role="group" aria-label="表格密度">
+                <button
+                        v-for="item in densities"
+                        :key="item.key"
+                        type="button"
+                        :class="{'is-active': density === item.key}"
+                        @click="setDensity(item.key)">{{ item.label }}</button>
+            </div>
+
+            <span class="status-line">
+                <template v-if="status === 'reading'">正在解析…</template>
+                <template v-else-if="status === 'error'">解析失败</template>
+                <template v-else-if="ready">共 {{ tables.length }} 张表 · {{ parsed.kshCount }} 个考点</template>
+                <template v-else>等待导入文件</template>
+            </span>
+        </section>
+
+        <!-- 1. 上传 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>① 导入考点考务数据</h2>
+                <p>需要的表头：考点号、考点名称，以及各科目人数列（学考 / 选考 / 外语语种）。表头可不在首行，程序会在前 20 行内自动定位。</p>
+            </div>
+
+            <div class="drop-card"
+                 :class="{'is-dragging': dragging, 'is-ready': status === 'ready', 'is-error': status === 'error'}"
+                 @dragover.prevent="onDragOver"
+                 @dragenter.prevent="onDragOver"
+                 @dragleave.prevent="onDragLeave"
+                 @drop.prevent="onDrop"
+                 @click="pickFile">
+
+                <template v-if="status === 'idle'">
+                    <span class="dz-icon">＋</span>
+                    <span class="dz-main">将 Excel 文件拖动到此区域</span>
+                    <span class="dz-sub">或点击选择文件，支持 .xls / .xlsx</span>
+                </template>
+                <template v-else-if="status === 'reading'">
+                    <span class="dz-spinner"></span>
+                    <span class="dz-main">正在解析并生成表格…</span>
+                </template>
+                <template v-else-if="status === 'error'">
+                    <span class="dz-icon dz-icon-error">!</span>
+                    <span class="dz-main error-text">解析失败</span>
+                    <span class="dz-sub">{{ errorMessage }}</span>
+                </template>
+                <template v-else>
+                    <span class="dz-icon dz-icon-ok">✓</span>
+                    <span class="dz-main">{{ fileName }}</span>
+                    <span class="dz-sub">点击可重新选择文件（会替换当前结果，不做合并）</span>
+                </template>
+
+                <input type="file" class="hidden-input" accept=".xls,.xlsx" ref="fileInput" @click.stop @change="onFileChange">
+            </div>
+
+            <dl class="file-summary" v-if="status === 'ready'">
+                <div v-for="item in summaryItems" :key="item.label">
+                    <dt>{{ item.label }}</dt>
+                    <dd>{{ item.value }}</dd>
+                </div>
+            </dl>
+
+            <div class="notes" v-if="status === 'ready'">
+                <p class="note-info">
+                    已剔除全 0 列：{{ parsed.dropped.length ? parsed.dropped.join('、') : '无' }}
+                </p>
+                <p class="note-info">
+                    科目列：{{ subjectLabels }}
+                    <template v-if="langLabels">；外语：{{ langLabels }}</template>
+                </p>
+                <p class="note-warning" v-if="unmatchedCodes.length">
+                    以下地区编码未在县区映射中找到：{{ unmatchedCodes.join('、') }}。可在下方「② 县区映射」中直接补齐，保存后自动重算表格。
+                </p>
+            </div>
+
+            <div class="upload-actions" v-if="status !== 'idle'">
+                <button type="button" class="btn btn-ghost" @click="pickFile">重新选择文件</button>
+                <button type="button" class="btn btn-ghost btn-danger" @click="removeFile">清空</button>
+            </div>
+        </section>
+
+        <!-- 2. 县区映射（可编辑，与报名数据统计共用；无数据时自动展开） -->
+        <section class="panel panel-collapsible">
+            <details class="panel-details" :open="mapOpen" @toggle="mapOpen = $event.target.open">
+                <summary class="panel-summary">
+                    <span class="summary-title">② 县区映射</span>
+                    <span class="summary-meta" :class="{'is-warn': !countyRows.length || countyDupCodes.length}">{{ countySummaryText }}</span>
+                    <span class="summary-caret" aria-hidden="true">▾</span>
+                </summary>
+
+                <div class="panel-head">
+                    <p>地区编码取考点号中间两位（如 043601 → 36）。映射与「高考及1月学选考报名数据统计」共用同一份本机配置（localStorage：<code>{{ storageKey }}</code>），任一端修改后另一端刷新即可见；未配置的编码会在结果中显示为「未配置(xx)」。</p>
+                </div>
+
+                <p class="map-source">
+                    <span class="map-badge" :class="countyFrom === 'storage' ? 'map-badge-ok' : 'map-badge-warn'">
+                        {{ countyFrom === 'storage' ? '本地配置' : '内置默认' }}
+                    </span>
+                    <span>{{ countySourceText }}</span>
+                    <span class="map-badge map-badge-warn" v-if="countyDupCodes.length">
+                        重复编码：{{ countyDupCodes.join('、') }}
+                    </span>
+                    <button type="button" class="btn btn-ghost btn-mini" @click="reloadFromStorage">重新读取</button>
+                    <button type="button" class="btn btn-ghost btn-mini" @click="resetCountyRows">恢复默认</button>
+                </p>
+
+                <table class="mapping-table" v-if="countyRows.length">
+                    <thead>
+                    <tr>
+                        <th>编码</th>
+                        <th>县区名称</th>
+                        <th class="col-action"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="(row, index) in countyRows" :key="'county-' + index">
+                        <td>
+                            <input type="text" v-model="row.code" placeholder="例如 36" maxlength="4"
+                                   :class="{'input-invalid': isDupCountyCode(row.code)}"
+                                   @input="onCountyInput">
+                        </td>
+                        <td>
+                            <input type="text" v-model="row.name" placeholder="县区名称" @input="onCountyInput">
+                        </td>
+                        <td class="col-action">
+                            <button type="button" class="btn-icon" @click="removeCountyRow(index)">删除</button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+                <p class="empty-hint" v-else>暂无县区映射，点击“新增一行”或用下方批量导入。</p>
+
+                <div class="mapping-actions">
+                    <button type="button" class="btn btn-ghost" @click="addCountyRow">新增一行</button>
+                    <span class="map-save-hint">{{ countySaveHint }}</span>
+                    <span class="map-save-hint" v-if="countyDupCodes.length">同编码仅第一条生效</span>
+                </div>
+
+                <details class="batch-details">
+                    <summary>批量导入（每行“编码 + 名称”，支持 Tab / 逗号分隔，也可粘贴 JSON）</summary>
+                    <div class="batch-box">
+                        <textarea v-model="batchText" rows="3" placeholder="36 市本级
+38 嘉善县"></textarea>
+                        <button type="button" class="btn btn-ghost" @click="importCountyBatch">解析导入</button>
+                    </div>
+                </details>
+            </details>
+        </section>
+
+        <!-- 3. 结果 -->
+        <section class="panel" v-if="ready">
+            <div class="panel-head">
+                <h2>③ 处理结果</h2>
+                <p>共 5 张表：人数、考场数、尾数、人数（按县区）、考场数（按县区）。所有表中 0 值单元格均留空。导出为单个工作表：人数、考场数、尾数三块自上而下排列，右侧并排两张县区汇总表，全表加细边框，0 值单元格不写入任何内容；科目数据全为空的考点不展示、也不写入。</p>
+            </div>
+
+            <article class="result-card" v-for="table in tables" :key="table.key">
+                <div class="result-head">
+                    <div class="result-title">
+                        <h3>{{ table.title }}</h3>
+                        <p class="result-hint">{{ table.hint }}</p>
+                    </div>
+                    <div class="result-head-actions">
+                        <span class="result-count">数据行 {{ table.rows.length }}<template v-if="table.totalRow"> + 1 行合计</template></span>
+                        <button type="button" class="btn btn-copy" @click="copyTable(table)">复制表格</button>
+                    </div>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="result-table kw-table">
+                        <thead>
+                        <tr>
+                            <th v-for="col in table.columns"
+                                :key="col.key"
+                                :class="[col.type === 'number' ? 'col-number' : 'col-text', cellClass(col)]">{{ col.label }}</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="(row, index) in table.rows" :key="index">
+                            <td v-for="col in table.columns"
+                                :key="col.key"
+                                :class="[col.type === 'number' ? 'col-number' : 'col-text', cellClass(col), {'cell-blank': isBlankCell(row, col, table.blankZero)}]">{{ cellText(row, col, table.blankZero) }}</td>
+                        </tr>
+                        </tbody>
+                        <tfoot v-if="table.totalRow">
+                        <tr>
+                            <td v-for="col in table.columns"
+                                :key="col.key"
+                                :class="[col.type === 'number' ? 'col-number' : 'col-text', cellClass(col), {'cell-blank': isBlankCell(table.totalRow, col, table.blankZero)}]">{{ cellText(table.totalRow, col, table.blankZero) }}</td>
+                        </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="panel empty-state" v-else>
+            <p class="empty-hint">导入文件后，此处依次展示人数、考场数、尾数、人数（按县区）、考场数（按县区）5 张表。</p>
+        </section>
+
+        <footer class="app-footer">
+            © 2026 考试考务工具合集 · 数据仅在本地内存中处理
+        </footer>
+    </main>
+
+    <div class="toast" v-if="toast" :class="'toast-' + toast.type" role="status">{{ toast.message }}</div>
+</div>
+
+<script src="../../lib/vue/3.5.20/vue.global.prod.js"></script>
+<script src="../../lib/sheetjs/0.20.3/xlsx.full.min.js"></script>
+<script src="../../lib/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="./js/processor.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

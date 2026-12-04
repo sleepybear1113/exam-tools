@@ -12,5 +12,7 @@
 ~$*
 
 # 敏感样本数据，不提交版本库
-/gaokao/data-statistics/sample/
-/gaokao/art/sample/
+sample/
+
+# 本地工作台数据与记忆
+.workbuddy/
