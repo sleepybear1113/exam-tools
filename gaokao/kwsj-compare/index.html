@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>历年考务数据比对</title>
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app" class="app" v-cloak>
+
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="header-text">
+                <h1>历年考务数据比对</h1>
+                <p>拖入两个年度的「考生考务数据」明细 Excel（全市），自动比对考生、学考、选考、外语人数与考点考场变化，生成可直接粘贴的汇报话术。文件只在当前浏览器内解析，不上传任何服务器。</p>
+            </div>
+            <a class="back-link" href="../../index.html">← 返回工具合集</a>
+        </div>
+    </header>
+
+    <main class="app-main">
+
+        <!-- 操作条 -->
+        <section class="action-bar">
+            <button type="button" class="btn btn-primary" :disabled="!ready" @click="copyAll">
+                复制全部话术
+            </button>
+            <button type="button" class="btn btn-ghost" :disabled="status === 'reading' || (!slots.base.fileName && !slots.curr.fileName)" @click="clearAll">
+                清空文件
+            </button>
+            <span class="status-line">
+                <template v-if="status === 'reading'">{{ progress }}</template>
+                <template v-else-if="status === 'error'">解析失败：{{ errorMessage }}</template>
+                <template v-else-if="ready">{{ headline }}</template>
+                <template v-else-if="hasBoth">两个文件已就绪</template>
+                <template v-else>等待导入两个年度的文件</template>
+            </span>
+        </section>
+
+        <!-- 1. 导入 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>① 导入两个年度的考务数据</h2>
+                <p>把两个文件一起拖进来即可，程序按文件名里的年份自动分配上期 / 本期（年份小的为上年），分配错了可以点「交换」。也可以分别点击左侧槽位单独选择文件。需要的列：BMXH、BMD、NJ、WYYZ，以及各科目的 KD / KC / KSZL。</p>
+            </div>
+
+            <div class="drop-zone"
+                 :class="{'is-dragging': dragging}"
+                 @dragover.prevent="onDragOver"
+                 @dragenter.prevent="onDragOver"
+                 @dragleave.prevent="onDragLeave"
+                 @drop.prevent="onDrop">
+
+                <div class="slot-grid">
+                    <article class="slot" :class="{'is-filled': slots.base.status !== 'empty', 'is-error': slots.base.status === 'error'}"
+                             @click="pickSlot('base')">
+                        <header class="slot-head">
+                            <span class="slot-tag">上期 / 去年</span>
+                            <span class="slot-year" v-if="slots.base.year">{{ slots.base.year }}</span>
+                        </header>
+                        <p class="slot-name" v-if="slots.base.fileName">{{ slots.base.fileName }}</p>
+                        <p class="slot-name slot-empty" v-else>点击选择文件，或拖入</p>
+                        <p class="slot-info" v-if="baseInfo">{{ baseInfo }}</p>
+                        <button type="button" class="slot-clear" v-if="slots.base.fileName"
+                                @click.stop="clearSlot('base')">移除</button>
+                        <input type="file" class="hidden-input" accept=".xls,.xlsx" ref="baseInput" @click.stop @change="onSlotChange('base', $event)">
+                    </article>
+
+                    <article class="slot" :class="{'is-filled': slots.curr.status !== 'empty', 'is-error': slots.curr.status === 'error'}"
+                             @click="pickSlot('curr')">
+                        <header class="slot-head">
+                            <span class="slot-tag">本期 / 今年</span>
+                            <span class="slot-year" v-if="slots.curr.year">{{ slots.curr.year }}</span>
+                        </header>
+                        <p class="slot-name" v-if="slots.curr.fileName">{{ slots.curr.fileName }}</p>
+                        <p class="slot-name slot-empty" v-else>点击选择文件，或拖入</p>
+                        <p class="slot-info" v-if="currInfo">{{ currInfo }}</p>
+                        <button type="button" class="slot-clear" v-if="slots.curr.fileName"
+                                @click.stop="clearSlot('curr')">移除</button>
+                        <input type="file" class="hidden-input" accept=".xls,.xlsx" ref="currInput" @click.stop @change="onSlotChange('curr', $event)">
+                    </article>
+                </div>
+
+                <div class="drop-hint" v-if="!slots.base.fileName && !slots.curr.fileName">
+                    <span class="dz-icon">＋</span>
+                    <span>将两个 Excel 文件拖动到此区域（支持 .xls / .xlsx）</span>
+                </div>
+
+                <div class="drop-foot">
+                    <button type="button" class="btn btn-ghost btn-mini" :disabled="!slots.base.fileName || !slots.curr.fileName" @click.stop="swapSlots">
+                        交换上期 / 本期
+                    </button>
+                    <span class="hint-muted" v-if="hasBoth && slots.base.year && slots.curr.year">
+                        对比基准：{{ slots.base.year }} 年 → {{ slots.curr.year }} 年
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 县区映射 -->
+        <section class="panel panel-collapsible">
+            <details class="panel-details" :open="mapOpen" @toggle="mapOpen = $event.target.open">
+                <summary class="panel-summary">
+                    <span class="summary-title">② 县区映射</span>
+                    <span class="summary-meta" :class="{'is-warn': !countyRows.length || countyDupCodes.length}">{{ countySummaryText }}</span>
+                    <span class="summary-caret" aria-hidden="true">▾</span>
+                </summary>
+
+                <div class="panel-head">
+                    <p>地区编码取报名点 BMD 中间两位（63802 → 38）。映射与另两个工具共用同一份本机配置（localStorage：<code>{{ storageKey }}</code>），任一端修改后另一端刷新即可见。</p>
+                </div>
+
+                <p class="map-source">
+                    <span class="map-badge" :class="countyFrom === 'storage' ? 'map-badge-ok' : 'map-badge-warn'">
+                        {{ countyFrom === 'storage' ? '本地配置' : '内置默认' }}
+                    </span>
+                    <span class="map-save-hint">{{ countySaveHint }}</span>
+                    <span class="map-badge map-badge-warn" v-if="countyDupCodes.length">
+                        重复编码：{{ countyDupCodes.join('、') }}
+                    </span>
+                    <button type="button" class="btn btn-ghost btn-mini" @click="reloadCounty">重新读取</button>
+                    <button type="button" class="btn btn-ghost btn-mini" @click="resetCountyRows">恢复默认</button>
+                </p>
+
+                <table class="mapping-table" v-if="countyRows.length">
+                    <thead>
+                    <tr>
+                        <th>编码</th>
+                        <th>县区名称</th>
+                        <th class="col-action"></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="(row, index) in countyRows" :key="'county-' + index">
+                        <td>
+                            <input type="text" v-model="row.code" placeholder="例如 36" maxlength="4"
+                                   :class="{'input-invalid': isDupCountyCode(row.code)}"
+                                   @input="onCountyInput">
+                        </td>
+                        <td>
+                            <input type="text" v-model="row.name" placeholder="县区名称" @input="onCountyInput">
+                        </td>
+                        <td class="col-action">
+                            <button type="button" class="btn-icon" @click="removeCountyRow(index)">删除</button>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+                <p class="empty-hint" v-else>暂无县区映射，点击「新增一行」补充。</p>
+
+                <div class="mapping-actions">
+                    <button type="button" class="btn btn-ghost" @click="addCountyRow">新增一行</button>
+                </div>
+            </details>
+        </section>
+
+        <!-- 3. 结果 -->
+        <template v-if="ready">
+            <section class="panel">
+                <div class="panel-head result-panel-head">
+                    <div>
+                        <h2>③ 汇报话术</h2>
+                        <p>每段可直接复制，句子按汇报稿换行。减少的情况会写成「减少 X 人」。</p>
+                    </div>
+                </div>
+
+                <div class="warn-list" v-if="report.warnings.length">
+                    <p class="note-warning" v-for="item in report.warnings" :key="item">{{ item }}</p>
+                </div>
+
+                <!-- 全市 -->
+                <article class="talk-card talk-card-city">
+                    <header class="talk-head">
+                        <div class="talk-title">
+                            <h3>全市</h3>
+                            <span class="talk-meta">{{ slots.base.year || '上期' }} → {{ slots.curr.year || '本期' }} · {{ report.regionCount }} 个考区</span>
+                        </div>
+                        <button type="button" class="btn btn-copy" @click="copyBlock(report.city)">复制本段</button>
+                    </header>
+                    <div class="talk-body">
+                        <p v-for="(line, index) in report.city.sentences" :key="index">{{ line }}</p>
+                    </div>
+                </article>
+
+                <!-- 县区 -->
+                <div class="area-head">
+                    <h3>各县区</h3>
+                    <span class="hint-muted">共 {{ report.areas.length }} 个地区，点击逐段展开</span>
+                </div>
+
+                <details class="talk-card talk-card-area" v-for="block in report.areas" :key="block.key">
+                    <summary class="talk-head">
+                        <div class="talk-title">
+                            <h3>{{ block.name }}</h3>
+                            <span class="talk-meta">
+                                考生 {{ formatNum(block.current.people) }} 人
+                                <em :class="deltaClass(block.current.people, block.previous.people)">{{ deltaText(block.current.people, block.previous.people, '人') }}</em>
+                                · 考点 {{ block.current.kd }} / 考场 {{ formatNum(block.current.room) }}
+                            </span>
+                        </div>
+                        <span class="summary-caret" aria-hidden="true">▾</span>
+                    </summary>
+                    <div class="talk-body">
+                        <p v-for="(line, index) in block.sentences" :key="index">{{ line }}</p>
+                        <div class="talk-actions">
+                            <button type="button" class="btn btn-copy" @click="copyBlock(block)">复制本段</button>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- 科次对比 -->
+                <details class="detail-box kc-box" :open="kcOpen" @toggle="kcOpen = $event.target.open">
+                    <summary class="detail-summary">
+                        科次对比 · 共 {{ formatNum(report.city.current.kc) }} 科次
+                        <em :class="deltaClass(report.city.current.kc, report.city.previous.kc)">{{ deltaText(report.city.current.kc, report.city.previous.kc, '科次') }}</em>
+                        <span class="kc-rate" v-if="kcRate !== null">{{ percentText(kcRate) }}</span>
+                        <span class="kc-quick">
+                            学考 {{ formatNum(report.city.current.kcXk) }} · 选考 {{ formatNum(report.city.current.kcXx) }} · 外语 {{ formatNum(report.city.current.kcWy) }}
+                        </span>
+                    </summary>
+
+                    <div class="kc-body">
+                        <div class="kc-head">
+                            <h4>按地区</h4>
+                            <button type="button" class="btn btn-copy btn-mini" @click="copyKcArea">复制表格</button>
+                        </div>
+                        <div class="table-scroll">
+                            <table class="detail-table">
+                                <thead>
+                                <tr>
+                                    <th class="col-text">地区</th>
+                                    <th class="col-number">总科次</th>
+                                    <th class="col-number">比上年</th>
+                                    <th class="col-number">学考科次</th>
+                                    <th class="col-number">选考科次</th>
+                                    <th class="col-number">外语科次</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="row in kcRows" :key="'kc-' + row.name" :class="{'is-total': row.isCity}">
+                                    <td class="col-text">{{ row.name }}</td>
+                                    <td class="col-number">{{ formatNum(row.current.kc) }}</td>
+                                    <td class="col-number">
+                                        <em :class="deltaClass(row.current.kc, row.previous.kc)">{{ deltaText(row.current.kc, row.previous.kc, '') }}</em>
+                                        <span class="kc-pct">{{ percentText(row.rate) }}</span>
+                                    </td>
+                                    <td class="col-number">
+                                        {{ formatNum(row.current.kcXk) }}
+                                        <em :class="deltaClass(row.current.kcXk, row.previous.kcXk)">{{ deltaText(row.current.kcXk, row.previous.kcXk, '') }}</em>
+                                    </td>
+                                    <td class="col-number">
+                                        {{ formatNum(row.current.kcXx) }}
+                                        <em :class="deltaClass(row.current.kcXx, row.previous.kcXx)">{{ deltaText(row.current.kcXx, row.previous.kcXx, '') }}</em>
+                                    </td>
+                                    <td class="col-number">
+                                        {{ formatNum(row.current.kcWy) }}
+                                        <em :class="deltaClass(row.current.kcWy, row.previous.kcWy)">{{ deltaText(row.current.kcWy, row.previous.kcWy, '') }}</em>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="kc-head">
+                            <h4>按科目</h4>
+                            <button type="button" class="btn btn-copy btn-mini" @click="copyKcSubject">复制表格</button>
+                        </div>
+                        <div class="table-scroll">
+                            <table class="detail-table">
+                                <thead>
+                                <tr>
+                                    <th class="col-text">科目</th>
+                                    <th class="col-number">{{ slots.base.year || '上年' }}</th>
+                                    <th class="col-number">{{ slots.curr.year || '本年' }}</th>
+                                    <th class="col-number">增减</th>
+                                    <th class="col-number">增幅</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="row in report.subjectRows" :key="'sub-' + row.key">
+                                    <td class="col-text">{{ row.name }}</td>
+                                    <td class="col-number">{{ formatNum(row.previous) }}</td>
+                                    <td class="col-number">{{ formatNum(row.current) }}</td>
+                                    <td class="col-number">
+                                        <em :class="deltaClass(row.current, row.previous)">{{ deltaText(row.current, row.previous, '') }}</em>
+                                    </td>
+                                    <td class="col-number kc-pct">{{ percentText(row.rate) }}</td>
+                                </tr>
+                                <tr class="is-total">
+                                    <td class="col-text">合计</td>
+                                    <td class="col-number">{{ formatNum(report.city.previous.kc) }}</td>
+                                    <td class="col-number">{{ formatNum(report.city.current.kc) }}</td>
+                                    <td class="col-number">
+                                        <em :class="deltaClass(report.city.current.kc, report.city.previous.kc)">{{ deltaText(report.city.current.kc, report.city.previous.kc, '') }}</em>
+                                    </td>
+                                    <td class="col-number kc-pct">{{ percentText(kcRate) }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="hint-muted detail-note">
+                            科次 = 考生报考的科目条数，含外语。学考科次 + 选考科次 + 外语科次 = 总科次，三者不重叠。
+                        </p>
+                    </div>
+                </details>
+
+                <!-- 明细 -->
+                <details class="detail-box" :open="detailOpen" @toggle="detailOpen = $event.target.open">
+                    <summary class="detail-summary">数据明细（核对用）</summary>
+                    <div class="table-scroll">
+                        <table class="detail-table">
+                            <thead>
+                            <tr>
+                                <th class="col-text">地区</th>
+                                <th class="col-number">考生</th>
+                                <th class="col-number">科次</th>
+                                <th class="col-number">学考</th>
+                                <th class="col-number">选考</th>
+                                <th class="col-number">外语</th>
+                                <th class="col-number">考点</th>
+                                <th class="col-number">考场</th>
+                                <th class="col-number">高二（人 / 科次）</th>
+                                <th class="col-number">高三（人 / 科次）</th>
+                                <th class="col-number">社会（人 / 科次）</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr v-for="row in detailRows" :key="row.name" :class="{'is-total': row.isCity}">
+                                <td class="col-text">{{ row.name }}</td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.people) }}
+                                    <em :class="deltaClass(row.current.people, row.previous.people)">{{ deltaText(row.current.people, row.previous.people, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.kc) }}
+                                    <em :class="deltaClass(row.current.kc, row.previous.kc)">{{ deltaText(row.current.kc, row.previous.kc, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.xk) }}
+                                    <em :class="deltaClass(row.current.xk, row.previous.xk)">{{ deltaText(row.current.xk, row.previous.xk, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.xx) }}
+                                    <em :class="deltaClass(row.current.xx, row.previous.xx)">{{ deltaText(row.current.xx, row.previous.xx, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.wy) }}
+                                    <em :class="deltaClass(row.current.wy, row.previous.wy)">{{ deltaText(row.current.wy, row.previous.wy, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ row.current.kd }}
+                                    <em :class="deltaClass(row.current.kd, row.previous.kd)">{{ deltaText(row.current.kd, row.previous.kd, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.room) }}
+                                    <em :class="deltaClass(row.current.room, row.previous.room)">{{ deltaText(row.current.room, row.previous.room, '') }}</em>
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.nj.two.people) }} / {{ formatNum(row.current.nj.two.kc) }}
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.nj.three.people) }} / {{ formatNum(row.current.nj.three.kc) }}
+                                </td>
+                                <td class="col-number">
+                                    {{ formatNum(row.current.nj.social.people) }} / {{ formatNum(row.current.nj.social.kc) }}
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="hint-muted detail-note">
+                        括号里是相对上期的增减；考生总数包含学考、选考、外语三类重叠人员，不可相加。
+                        考场数按 KC 字段去重，每场 30 人。
+                    </p>
+                </details>
+            </section>
+        </template>
+
+        <section class="panel empty-state" v-else>
+            <p class="empty-hint" v-if="status === 'reading'">{{ progress }}</p>
+            <p class="empty-hint" v-else-if="status === 'error'">{{ errorMessage }}</p>
+            <p class="empty-hint" v-else>导入两个年度的文件后，这里会生成全市与各县区的汇报话术。</p>
+        </section>
+
+        <footer class="app-footer">
+            © 2026 考试考务工具合集 · 数据仅在本地内存中处理
+        </footer>
+    </main>
+
+    <div class="toast" v-if="toast" :class="'toast-' + toast.type" role="status">{{ toast.message }}</div>
+</div>
+
+<script src="../../lib/vue/3.5.20/vue.global.prod.js"></script>
+<script src="../../lib/sheetjs/0.20.3/xlsx.full.min.js"></script>
+<script src="./js/processor.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>
