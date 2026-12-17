@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>选考学考考点安排表（考务数据统计）</title>
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app" class="app" v-cloak>
+
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="header-text">
+                <h1>选考学考考点安排表（考务数据统计）</h1>
+                <p>拖入全市学选考考生考务数据 Excel，在浏览器本地完成解析、校验与统计，生成「1月6日选考」「1月7日选考」「1月8日外语学考」三张考点安排表，并可一键导出为 3 个 Sheet。数据不上传服务器。</p>
+            </div>
+            <a class="back-link" href="../../index.html">← 返回工具合集</a>
+        </div>
+    </header>
+
+    <main class="app-main">
+
+        <!-- ① 上传 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>① 上传考务数据 Excel</h2>
+                <p>把「学选考考生考务数据」Excel 拖入下方区域，或点击区域选择文件。表头需包含 BMXH 以及各科 KD_xx、KC_xx、KSZL_xx、WYYZ 等列（可位于前 12 行内）；文件在浏览器本地读取，不上传任何服务器。</p>
+            </div>
+
+            <div class="upload-grid single">
+                <article class="upload-card"
+                         :class="{
+                            'is-dragging': dragActive,
+                            'is-ready': upload.status === 'ready',
+                            'is-error': upload.status === 'error'
+                         }"
+                         @dragenter.prevent="onDragEnter"
+                         @dragover.prevent="onDragOver"
+                         @dragleave.prevent="onDragLeave"
+                         @drop.prevent="onDrop">
+
+                    <div class="upload-card-head">
+                        <h3>学选考考生考务数据</h3>
+                        <span class="ext-badge">.xlsx / .xls</span>
+                    </div>
+                    <p class="upload-hint">示例文件名：2027年1月学选考考生考务数据-全市-xxxx-xxxx.xlsx</p>
+
+                    <div class="dropzone" @click="pickFile">
+                        <template v-if="upload.status === 'idle'">
+                            <span class="dz-icon">＋</span>
+                            <span class="dz-main">将考务数据 Excel 拖动到此区域</span>
+                            <span class="dz-sub">或点击本区域选择文件（替换当前文件，不做合并）</span>
+                        </template>
+                        <template v-else-if="upload.status === 'reading' || upload.status === 'analyzing'">
+                            <span class="dz-spinner"></span>
+                            <span class="dz-main">{{ busyText || '正在处理…' }}</span>
+                            <span class="dz-sub">{{ busyProgress }}</span>
+                        </template>
+                        <template v-else-if="upload.status === 'error'">
+                            <span class="dz-icon dz-icon-error">!</span>
+                            <span class="dz-main error-text">读取 / 统计失败</span>
+                            <span class="dz-sub">{{ upload.errorMessage }}</span>
+                            <span class="dz-sub" v-if="upload.fileName">文件：{{ upload.fileName }}</span>
+                        </template>
+                        <template v-else>
+                            <span class="dz-icon dz-icon-ok">✓</span>
+                            <span class="dz-main">{{ upload.fileName }}</span>
+                            <span class="dz-sub">已识别工作表「{{ upload.sheetName }}」· 点击可重新选择文件（会替换当前文件）</span>
+                        </template>
+                    </div>
+
+                    <input ref="fileInput" type="file" class="hidden-input" accept=".xlsx,.xls" @change="onFileInputChange">
+
+                    <div class="upload-actions">
+                        <button type="button" class="btn btn-ghost" :disabled="busy" @click="pickFile">选择文件</button>
+                        <button type="button" class="btn btn-ghost btn-danger" :disabled="upload.status === 'idle' || busy" @click="clearAll">移除文件</button>
+                    </div>
+
+                    <div class="sheet-picker" v-if="upload.candidates.length > 1">
+                        <label>检测到多个可用工作表，请选择数据源：</label>
+                        <select :value="upload.sheetName" :disabled="busy" @change="onSheetChange">
+                            <option v-for="candidate in upload.candidates" :key="candidate.sheetName" :value="candidate.sheetName">
+                                {{ candidate.sheetName }}（表头第 {{ candidate.headerRowIndex + 1 }} 行，匹配 {{ candidate.matchedColumns }} 列）
+                            </option>
+                        </select>
+                    </div>
+
+                    <dl class="file-summary" v-if="summary && upload.status === 'ready'">
+                        <div v-for="item in uploadSummaryItems" :key="item.label">
+                            <dt>{{ item.label }}</dt>
+                            <dd>{{ item.value }}</dd>
+                        </div>
+                    </dl>
+                </article>
+            </div>
+        </section>
+
+        <!-- ② 标题与日期 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>② 标题与日期行（可编辑）</h2>
+                <p>仅影响页面展示和导出 Excel 的标题行、日期行，不改变统计口径。默认年份按上传文件名自动识别（未识别时取下一场 1 月考试年份）。</p>
+            </div>
+
+            <div class="meta-grid">
+                <label class="meta-field meta-wide">
+                    <span>表格标题（三张 Sheet 共用）</span>
+                    <input type="text" v-model="meta.title" :disabled="busy" placeholder="例如：2027年1月6-8日嘉兴市选考学考考点安排表">
+                </label>
+                <label class="meta-field">
+                    <span>Sheet1 日期行（1月6日选考）</span>
+                    <input type="text" v-model="meta.dateLabels.day1" :disabled="busy">
+                </label>
+                <label class="meta-field">
+                    <span>Sheet2 日期行（1月7日选考）</span>
+                    <input type="text" v-model="meta.dateLabels.day2" :disabled="busy">
+                </label>
+                <label class="meta-field">
+                    <span>Sheet3 日期行（1月8日外语学考）</span>
+                    <input type="text" v-model="meta.dateLabels.day3" :disabled="busy">
+                </label>
+            </div>
+            <div class="meta-actions">
+                <button type="button" class="btn btn-ghost btn-small" :disabled="busy" @click="resetMeta">按文件名恢复默认标题与日期</button>
+            </div>
+        </section>
+
+        <!-- ③ 映射 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>③ 考点名称映射（localStorage）</h2>
+                <p>考点名称取自现有工具写入 localStorage 的 KV 映射：<code>exam-data-statistics:bmd-map:v1</code> 中的考点代码（<code>04xxxx</code>）、<code>exam-data-statistics:county-map:v1</code>（县区）。统计只使用各科 <code>KSZL_xx</code>、<code>KD_xx</code>、<code>KC_xx</code> 科目列，不使用报名点（BMD）数据；名称匹配顺序：① 考点代码精确匹配 → ② 仅忽略前导 0 的一一匹配 → ③ 2026 模板名称兜底；同一代码多名、不同考点同名均会在校验区提示。</p>
+            </div>
+
+            <div class="map-status">
+                <span class="map-dot" :class="(mappingInfo.storageOk && mappingInfo.venueCount) ? 'is-ok' : 'is-warn'"></span>
+                <span class="map-status-text">{{ mappingStatusText }}</span>
+                <span class="map-updated" v-if="mappingInfo.loadedAt">读取时间：{{ mappingInfo.loadedAt }}</span>
+                <button type="button" class="btn btn-ghost btn-small" :disabled="busy" @click="refreshMapping">重新读取映射</button>
+            </div>
+
+            <p class="mapping-tip">
+                localStorage 按来源（origin）隔离：请在本机
+                <code>http://localhost:63342/gaokao/xk-kskwsj-statistics/index.html</code>
+                打开本页，才能读到最新的 KV 映射；若以 <code>file://</code> 或其他端口打开，会自动回退到 2026 模板名称并给出提示。映射更新后点击「重新读取映射」会重新解析并刷新下方结果。
+            </p>
+
+            <div class="source-chips" v-if="venues.length">
+                <span class="chip-label">本次 {{ venues.length }} 个考点的名称来源：</span>
+                <span v-for="chip in sourceChips" :key="chip.key"
+                      class="source-chip" :class="'source-' + chip.key" :title="sourceTitle(chip.key)">
+                    {{ chip.label }} {{ chip.count }}
+                </span>
+            </div>
+
+            <details class="mapping-panel" v-if="venues.length" open>
+                <summary>
+                    <span>考点代码 → 名称解析明细</span>
+                    <span class="summary-count">{{ venues.length }} 条</span>
+                </summary>
+                <div class="mapping-body">
+                    <table class="mapping-table readonly">
+                        <thead>
+                        <tr>
+                            <th>考点代码</th>
+                            <th>考点名称</th>
+                            <th>匹配方式</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="v in venues" :key="v.code">
+                            <td class="mono">{{ v.code }}</td>
+                            <td>{{ v.name }}</td>
+                            <td>
+                                <span class="source-chip" :class="'source-' + v.source" :title="sourceTitle(v.source)">{{ v.sourceLabel }}</span>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            <p class="empty-hint" v-else>上传考务数据后，这里会列出本次出现的全部考点代码、名称与匹配方式。</p>
+        </section>
+
+        <!-- ④ 操作 -->
+        <section class="panel panel-actions">
+            <button type="button" class="btn btn-primary" :disabled="!isReady || busy" @click="exportExcel">
+                {{ isExporting ? '正在生成 Excel…' : '导出 Excel（3 个 Sheet）' }}
+            </button>
+            <button type="button" class="btn btn-ghost" :disabled="!isReady || busy" @click="refreshMapping">重新统计</button>
+            <button type="button" class="btn btn-ghost btn-danger" :disabled="upload.status === 'idle' || busy" @click="clearAll">清空</button>
+            <span class="status-line">{{ statusText }}</span>
+        </section>
+
+        <!-- ⑤ 校验 -->
+        <section class="panel">
+            <div class="panel-head">
+                <h2>⑤ 数据校验及异常提示</h2>
+                <p>校验必要列、BMXH 唯一性、按各科 <code>KD_xx</code> / <code>KSZL_xx</code> 逐列统计的人数与试场数规则（普通科目 ceil(人数/30)、外语按语种分别 ceil 求和）、三张表小计，以及考点代码与名称的一一对应。警告不阻止导出，请人工核查源数据。</p>
+            </div>
+
+            <ul class="check-list" v-if="validationChecks.length">
+                <li v-for="(chk, index) in validationChecks" :key="index" :class="chk.ok ? 'check-ok' : 'check-bad'">
+                    <span class="check-mark">{{ chk.ok ? '✓' : '!' }}</span>
+                    <span>{{ chk.text }}</span>
+                </li>
+            </ul>
+
+            <div v-if="!isReady && !errorDiagnostics.length && !warningDiagnostics.length && !infoDiagnostics.length && !distributions.length" class="empty-hint">
+                暂无校验信息。上传考务数据后，此处会显示表头检查、映射解析结果、试场数校验与取值分布。
+            </div>
+
+            <div class="diag-block" v-if="errorDiagnostics.length">
+                <h3 class="diag-title diag-title-error">错误（{{ errorDiagnostics.length }} 类）</h3>
+                <ul class="diag-list">
+                    <li v-for="item in errorDiagnostics" :key="'err-' + item.code" class="diag-item diag-error">
+                        <div class="diag-line">
+                            <span class="diag-badge">错误</span>
+                            <span class="diag-text">{{ item.title }}</span>
+                            <span class="diag-count">{{ item.count }}</span>
+                        </div>
+                        <ul class="diag-samples" v-if="item.samples.length">
+                            <li v-for="(sample, index) in item.samples" :key="index">{{ sample }}</li>
+                        </ul>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="diag-block" v-if="warningDiagnostics.length">
+                <h3 class="diag-title diag-title-warning">警告（{{ warningDiagnostics.length }} 类）</h3>
+                <ul class="diag-list">
+                    <li v-for="item in warningDiagnostics" :key="'warn-' + item.code" class="diag-item diag-warning">
+                        <div class="diag-line">
+                            <span class="diag-badge">警告</span>
+                            <span class="diag-text">{{ item.title }}</span>
+                            <span class="diag-count">{{ item.count }}</span>
+                        </div>
+                        <details class="diag-samples-box" v-if="item.samples.length">
+                            <summary>查看样例（{{ item.samples.length }}）</summary>
+                            <ul class="diag-samples">
+                                <li v-for="(sample, index) in item.samples" :key="index">{{ sample }}</li>
+                            </ul>
+                        </details>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="diag-block" v-if="infoDiagnostics.length">
+                <h3 class="diag-title diag-title-info">提示（{{ infoDiagnostics.length }} 类）</h3>
+                <ul class="diag-list">
+                    <li v-for="item in infoDiagnostics" :key="'info-' + item.code" class="diag-item diag-info">
+                        <div class="diag-line">
+                            <span class="diag-badge">提示</span>
+                            <span class="diag-text">{{ item.title }}</span>
+                            <span class="diag-count">{{ item.count }}</span>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="dist-block" v-if="distributions.length">
+                <h3 class="diag-title">取值分布（供人工核查）</h3>
+                <div class="dist-grid">
+                    <div class="dist-card" v-for="(dist, index) in distributions" :key="index">
+                        <h4>{{ dist.group }} · {{ dist.title }}</h4>
+                        <ul>
+                            <li v-for="(item, itemIndex) in dist.items" :key="itemIndex">
+                                <span>{{ item.label }}</span>
+                                <strong>{{ item.count }}</strong>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ⑥ 统计结果 -->
+        <section class="panel" v-if="isReady">
+            <div class="panel-head">
+                <h2>⑥ 统计结果（对应导出的 3 个 Sheet）</h2>
+                <p>逐科目读取各自的 <code>KSZL_xx</code>、<code>KD_xx</code>、<code>KC_xx</code> 统计（不使用报名点 BMD 数据）；版式与 2026 模板一致：市本级 9 个考点逐行，其后为市本级合计、5 个县区合计与全市合计；每科占「人数」「试场数」两列，“—”表示该考点该科无考生。修改上方标题或日期行会即时反映到表格与导出文件。</p>
+            </div>
+
+            <article class="result-card arrange-card" v-for="(block, blockIndex) in displayBlocks" :key="block.key">
+                <div class="result-head">
+                    <h3>
+                        <span class="sheet-badge">Sheet{{ blockIndex + 1 }}</span>{{ block.sheetName }}
+                    </h3>
+                    <span class="result-count">全市合计：{{ blockTotalsText(block) }}</span>
+                </div>
+
+                <div class="table-scroll arrange-scroll">
+                    <table class="arrange-table">
+                        <thead>
+                        <tr>
+                            <th :colspan="1 + block.subjects.length * 2" class="at-title">{{ block.title }}</th>
+                        </tr>
+                        <tr>
+                            <th rowspan="4" class="at-name">考点名称</th>
+                            <th :colspan="block.subjects.length * 2" class="at-date">{{ block.dateLabel }}</th>
+                        </tr>
+                        <tr>
+                            <th v-for="period in block.periods" :key="period.label" :colspan="period.span * 2">{{ period.label }}</th>
+                        </tr>
+                        <tr>
+                            <th v-for="subject in block.subjects" :key="subject.key" colspan="2">{{ subject.headerText }}</th>
+                        </tr>
+                        <tr>
+                            <template v-for="subject in block.subjects" :key="'sub-' + subject.key">
+                                <th class="at-sub">人数</th>
+                                <th class="at-sub">试场数</th>
+                            </template>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="row in block.rows" :key="row.type + '-' + row.code" :class="rowClass(row)">
+                            <td class="at-name">{{ row.name }}</td>
+                            <template v-for="(cell, cellIndex) in row.cells" :key="'cell-' + cellIndex">
+                                <td class="at-num">{{ displayCount(cell) }}</td>
+                                <td class="at-num">{{ displayRooms(cell) }}</td>
+                            </template>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <footer class="app-footer">
+            © 2026 考试考务工具合集 · 考生考务数据仅在本地浏览器内存中处理
+        </footer>
+    </main>
+
+    <div class="toast" v-if="toast" :class="'toast-' + toast.type" role="status">{{ toast.message }}</div>
+</div>
+
+<script src="../../lib/vue/3.5.20/vue.global.prod.js"></script>
+<script src="../../lib/sheetjs/0.20.3/xlsx.full.min.js"></script>
+<script src="../../lib/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="./js/config.js"></script>
+<script src="./js/excel-reader.js"></script>
+<script src="./js/venue-map.js"></script>
+<script src="./js/statistics.js"></script>
+<script src="./js/exporter.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

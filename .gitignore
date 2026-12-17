@@ -16,3 +16,5 @@ sample/
 
 # 本地工作台数据与记忆
 .workbuddy/
+
+tmp/
