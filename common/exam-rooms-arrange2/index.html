@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>考试试场编排系统（新版）</title>
+    <link href="../../lib/bootstrap/5.3.8/bootstrap.min.css" rel="stylesheet">
+    <link href="./css/app.css" rel="stylesheet">
+    <link href="./css/print.css" rel="stylesheet">
+</head>
+<body>
+
+<div id="era2-app" class="era2-app" v-cloak>
+
+    <header class="era2-topbar">
+        <div>
+            <h1>考试试场编排系统 <span class="era2-version">新版</span></h1>
+            <p class="era2-subtitle">导入模板 · 校验数据 · 编排试场（支持合并试场）· 打印核对单 / 准考证 / 桌贴 · 导出编排结果</p>
+        </div>
+        <div class="era2-topbar-actions">
+            <a class="era2-btn era2-btn-ghost" href="./files/考生信息Excel导入样例.xlsx" download>下载导入样例</a>
+            <a class="era2-btn era2-btn-ghost" href="./files/考生信息Excel模板.xlsx" download>下载导入模板</a>
+        </div>
+    </header>
+
+    <main class="era2-workspace">
+
+        <!-- 1 导入 + 2 照片 -->
+        <section class="era2-grid-2">
+            <div class="era2-card era2-drop-card" :class="{'is-dragover': excelDragOver}"
+                 @dragover.prevent="excelDragOver = true"
+                 @dragleave.prevent="excelDragOver = false"
+                 @drop.prevent="onExcelDrop">
+                <div class="era2-card-head">
+                    <span class="era2-step">1</span>
+                    <h2>导入编排 Excel</h2>
+                </div>
+                <div class="era2-drop-hint">
+                    <p>将 <b>.xlsx</b> 文件拖到此处，或</p>
+                    <button class="era2-btn era2-btn-primary" @click="pickExcel" :disabled="busy">选择 Excel 文件</button>
+                    <input type="file" ref="excelInput" accept=".xlsx" class="era2-hidden-input" @change="onExcelInputChange">
+                </div>
+                <div v-if="fileName" class="era2-file-info">
+                    <span class="era2-file-chip">{{ fileName }}</span>
+                </div>
+                <div v-if="validation" class="era2-file-info">
+                    <span class="era2-file-chip">唯一考生 {{ validation.stats.persons }} 人</span>
+                    <span class="era2-file-chip">报考 {{ validation.stats.registrations }} 人次</span>
+                    <span class="era2-file-chip">类别 {{ validation.stats.activeConfigs }} 个</span>
+                    <span class="era2-file-chip">考点 {{ validation.stats.schools }} 个</span>
+                    <span class="era2-file-chip">合并组 {{ validation.stats.mergeGroups }} 个</span>
+                </div>
+                <div v-if="validation" class="era2-status-line">
+                    <span class="era2-badge era2-badge-ok" v-if="validation.ok">校验通过</span>
+                    <span class="era2-badge era2-badge-err" v-else>校验未通过（{{ validationErrorCount }} 处）</span>
+                    <span class="era2-badge era2-badge-warn" v-if="validation.warnings.length">警告 {{ validation.warnings.length }} 条</span>
+                </div>
+            </div>
+
+            <div class="era2-card era2-drop-card" :class="{'is-dragover': photoDragOver}"
+                 @dragover.prevent="photoDragOver = true"
+                 @dragleave.prevent="photoDragOver = false"
+                 @drop.prevent="onPhotoDrop">
+                <div class="era2-card-head">
+                    <span class="era2-step">2</span>
+                    <h2>匹配照片（可选）</h2>
+                </div>
+                <div class="era2-drop-hint">
+                    <p>拖入照片文件夹（支持嵌套子文件夹），或</p>
+                    <button class="era2-btn era2-btn-primary" @click="pickPhotoFolder" :disabled="busy">选择照片文件夹</button>
+                    <input type="file" ref="photoInput" webkitdirectory directory multiple accept="image/*" class="era2-hidden-input" @change="onPhotoInputChange">
+                </div>
+                <div v-if="photoStats" class="era2-file-info">
+                    <span class="era2-file-chip">图片 {{ photoStats.imageFileCount }} 张</span>
+                    <span class="era2-file-chip">已匹配 {{ photoStats.matchedPeopleCount }} 人</span>
+                    <span class="era2-file-chip">无照片 {{ photoStats.noPhotoCount }} 人</span>
+                    <span class="era2-chip-warn" v-if="photoStats.unmatchedFiles.length">未匹配文件 {{ photoStats.unmatchedFiles.length }} 个</span>
+                    <span class="era2-chip-warn" v-if="photoStats.duplicateFiles.length">重复照片 {{ photoStats.duplicateFiles.length }} 个</span>
+                </div>
+                <p class="era2-tip">照片文件名可使用准考证号或身份证号，大小写不敏感；多科目考生共用一张照片。匹配后的照片会自动按打印尺寸压缩（最长边 600px），以减小打印与 PDF 文件体积。</p>
+            </div>
+        </section>
+
+        <!-- 3 编排与导出 -->
+        <section class="era2-card">
+            <div class="era2-card-head">
+                <span class="era2-step">3</span>
+                <h2>编排试场与导出</h2>
+            </div>
+            <div class="era2-btn-row">
+                <button class="era2-btn era2-btn-primary" @click="doArrange(false)" :disabled="!canArrange || busy">顺序编排</button>
+                <button class="era2-btn era2-btn-primary" @click="doArrange(true)" :disabled="!canArrange || busy">随机编排</button>
+                <button class="era2-btn era2-btn-export" @click="doExport" :disabled="!canExport || busy">导出 Excel 编排数据</button>
+            </div>
+            <div v-if="arrangement && arrangement.ok" class="era2-file-info">
+                <span class="era2-file-chip">试场 {{ arrangement.stats.totalRooms }} 个</span>
+                <span class="era2-file-chip era2-chip-merge" v-if="arrangement.stats.mergedRoomCount">合并试场 {{ arrangement.stats.mergedRoomCount }} 个</span>
+                <span class="era2-file-chip era2-chip-merge" v-if="arrangement.stats.spillRegistrations">并入合并试场 {{ arrangement.stats.spillRegistrations }} 人</span>
+            </div>
+            <div v-if="arrangedRoomsView.length" class="era2-room-overview">
+                <h3>试场一览</h3>
+                <div class="era2-table-scroll">
+                    <table class="era2-overview-table">
+                        <thead>
+                        <tr>
+                            <th>考点</th>
+                            <th>考试时间</th>
+                            <th>考场号</th>
+                            <th>类别</th>
+                            <th>人数 / 容量</th>
+                            <th>说明</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="room in arrangedRoomsView" :key="room.key">
+                            <td>{{ room.schoolName }}</td>
+                            <td>{{ room.time || '-' }}</td>
+                            <td class="era2-strong">{{ room.roomNo }}</td>
+                            <td>{{ roomCategoriesText(room) }}</td>
+                            <td>{{ room.students.length }} / {{ room.capacity }}</td>
+                            <td>
+                                <span v-if="room.isMerged" class="era2-badge era2-badge-merge">合并</span>
+                                <span v-else>-</span>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 预览控制 -->
+        <section class="era2-card">
+            <div class="era2-tabs">
+                <button class="era2-tab" :class="{active: activeTab === '核对单'}" @click="activeTab = '核对单'">核对单</button>
+                <button class="era2-tab" :class="{active: activeTab === '准考证'}" @click="activeTab = '准考证'">准考证</button>
+                <button class="era2-tab" :class="{active: activeTab === '桌贴'}" @click="activeTab = '桌贴'">桌贴</button>
+            </div>
+
+            <div class="era2-controls" v-if="arrangement && arrangement.ok">
+                <template v-if="activeTab === '核对单'">
+                    <label class="era2-radio"><input type="radio" :value="true" v-model="checklistWithPhoto"> 带照片</label>
+                    <label class="era2-radio"><input type="radio" :value="false" v-model="checklistWithPhoto"> 无照片</label>
+                    <template v-if="checklistWithPhoto">
+                        <label class="era2-field">布局
+                            <select v-model="photoChecklistLayout">
+                                <option v-for="opt in photoLayoutOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
+                            </select>
+                        </label>
+                    </template>
+                    <template v-else>
+                        <label class="era2-field">每页人数
+                            <select v-model.number="plainChecklistPerPage">
+                                <option v-for="n in plainPerPageOptions" :key="n" :value="n">{{ n }} 人/页</option>
+                            </select>
+                        </label>
+                    </template>
+                    <label class="era2-check"><input type="checkbox" v-model="showIdCard"> 显示身份证号</label>
+                    <label class="era2-check"><input type="checkbox" v-model="showSex"> 显示性别</label>
+                    <label class="era2-check" v-if="checklistWithPhoto"><input type="checkbox" v-model="showSignature"> 显示签名</label>
+                    <label class="era2-field">合并试场打印
+                        <select v-model="mergedRoomMode">
+                            <option v-for="opt in mergedRoomModeOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
+                        </select>
+                    </label>
+                </template>
+
+                <template v-else-if="activeTab === '准考证'">
+                    <label class="era2-radio"><input type="radio" :value="1" v-model.number="ticketPerPage"> 1 人/页</label>
+                    <label class="era2-radio"><input type="radio" :value="2" v-model.number="ticketPerPage"> 2 人/页</label>
+                    <label class="era2-radio"><input type="radio" :value="true" v-model="ticketWithPhoto"> 带照片</label>
+                    <label class="era2-radio"><input type="radio" :value="false" v-model="ticketWithPhoto"> 不带照片</label>
+                    <label class="era2-field">首要排序
+                        <select v-model="ticketPrimarySort">
+                            <option value="className">班级</option>
+                            <option value="ksh">准考证号</option>
+                            <option value="name">姓名</option>
+                            <option value="idCard">身份证号</option>
+                        </select>
+                    </label>
+                    <label class="era2-field">次要排序
+                        <select v-model="ticketSecondarySort">
+                            <option value="">无</option>
+                            <option value="className">班级</option>
+                            <option value="ksh">准考证号</option>
+                            <option value="name">姓名</option>
+                            <option value="idCard">身份证号</option>
+                        </select>
+                    </label>
+                    <button class="era2-btn era2-btn-small" @click="resetTicketSort">重置排序</button>
+                </template>
+
+                <template v-else>
+                    <label class="era2-field">每页数量
+                        <select v-model="deskPerPage">
+                            <option v-for="opt in deskLayoutOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
+                        </select>
+                    </label>
+                    <label class="era2-check"><input type="checkbox" v-model="hideDeskType"> 隐藏类别</label>
+                    <label class="era2-field">合并试场打印
+                        <select v-model="mergedRoomMode">
+                            <option v-for="opt in mergedRoomModeOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
+                        </select>
+                    </label>
+                </template>
+
+                <label class="era2-check era2-global-option" title="全局生效：核对单、准考证、桌贴与导出 Excel"><input type="checkbox" v-model="padSeatNo"> 座位号补零（1→01）</label>
+                <button class="era2-btn era2-btn-print" @click="printCurrent">打印当前页</button>
+            </div>
+
+            <div v-if="activeTab === '准考证' && forcedTicketPeople.length" class="era2-hint-warn">
+                以下考生科目数超过 4 科，在 2 人/页模式下已强制按 1 人/页单独打印：{{ forcedTicketTips }}
+            </div>
+            <div v-if="!arrangement || !arrangement.ok" class="era2-empty-hint">
+                导入 Excel 并通过校验后，点击“顺序编排”或“随机编排”，预览与打印区域会自动出现在页面下方。
+            </div>
+        </section>
+
+        <!-- 校验与编排问题 -->
+        <section class="era2-card" v-if="allIssues.length">
+            <div class="era2-panel-head">
+                <h3>校验与编排问题 <span class="era2-count">{{ allIssues.length }}</span></h3>
+                <div class="era2-issue-actions">
+                    <select class="era2-select-small" v-model="issueFilter">
+                        <option value="all">全部</option>
+                        <option value="error">仅错误</option>
+                        <option value="warning">仅警告</option>
+                    </select>
+                    <button class="era2-btn era2-btn-small" @click="exportIssues">导出问题清单</button>
+                </div>
+            </div>
+            <div class="era2-table-scroll era2-issue-scroll">
+                <table class="era2-issue-table">
+                    <thead>
+                    <tr>
+                        <th style="width:64px">级别</th>
+                        <th style="width:64px">行号</th>
+                        <th style="width:72px">区域</th>
+                        <th style="width:110px">字段</th>
+                        <th style="width:180px">当前值</th>
+                        <th>问题说明</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="(issue, idx) in filteredIssues" :key="idx" :class="'era2-issue-' + issue.level">
+                        <td>
+                            <span class="era2-badge" :class="issue.level === 'error' ? 'era2-badge-err' : 'era2-badge-warn'">{{ issue.level === 'error' ? '错误' : '警告' }}</span>
+                        </td>
+                        <td>{{ issue.row === null || issue.row === undefined ? '-' : issue.row }}</td>
+                        <td>{{ issue.area }}</td>
+                        <td>{{ issue.field }}</td>
+                        <td class="era2-break">{{ issue.value }}</td>
+                        <td class="era2-break">
+                            {{ issue.message }}
+                            <div v-if="issue.details && issue.details.length" class="era2-issue-detail">
+                                <div v-for="(d, di) in issue.details" :key="di">{{ d }}</div>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 日志 -->
+        <section class="era2-card era2-log-panel">
+            <div class="era2-panel-head">
+                <h3>系统日志</h3>
+                <button class="era2-btn era2-btn-small" @click="clearLogs">清空日志</button>
+            </div>
+            <div class="era2-log" ref="logBox">
+                <div v-for="(item, idx) in logs" :key="idx" class="era2-log-line" :class="'era2-log-' + item.level">
+                    <span class="era2-log-time">[{{ item.time }}]</span>{{ item.text }}
+                </div>
+                <div v-if="!logs.length" class="era2-log-empty">暂无日志</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 弹窗 -->
+    <div class="era2-modal-mask" v-if="modal.visible" @click.self="closeModal">
+        <div class="era2-modal" role="dialog" aria-modal="true">
+            <div class="era2-modal-head">
+                <h3>{{ modal.title }}</h3>
+                <button class="era2-modal-close" @click="closeModal" aria-label="关闭">×</button>
+            </div>
+            <div class="era2-modal-body">
+                <p v-for="(line, idx) in modal.lines" :key="idx" class="era2-modal-line">{{ line }}</p>
+            </div>
+            <div class="era2-modal-foot">
+                <button class="era2-btn era2-btn-primary" @click="closeModal">知道了</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 打印根节点：屏幕显示在页面下方，打印时只保留它 -->
+    <teleport to="body">
+        <div id="era2-print-root" class="era2-print-root">
+            <template v-if="arrangement && arrangement.ok">
+
+                <!-- 核对单 -->
+                <template v-if="activeTab === '核对单'">
+
+                    <!-- 带照片核对单 -->
+                    <template v-if="checklistWithPhoto">
+                        <section v-for="(page, pageIdx) in photoChecklistPages" :key="page.key"
+                                 class="era2-page era2-photo-page" :class="'layout-' + photoChecklistLayout">
+                            <header class="era2-cl-header">
+                                <div class="era2-cl-title">{{ checklistTitle(page) }}</div>
+                                <div class="era2-cl-meta-row">
+                                    <span class="era2-cl-left">考点：{{ page.room.schoolName }}</span>
+                                    <span class="era2-cl-center">考场号：{{ page.room.roomNo }}</span>
+                                    <span class="era2-cl-right">人数：{{ page.room.students.length }}</span>
+                                </div>
+                                <div class="era2-cl-meta-row">
+                                    <span class="era2-cl-left">考试时间：{{ page.room.time || '-' }}</span>
+                                    <span class="era2-cl-right">监考教师：____________________</span>
+                                </div>
+                            </header>
+                            <div class="era2-photo-grid" :style="photoGridStyle">
+                                <div v-for="(cell, ci) in page.cells" :key="ci"
+                                     class="era2-photo-cell" :class="{'era2-cell-empty': !cell}">
+                                    <template v-if="cell">
+                                        <div class="era2-photo-box">
+                                            <img v-if="cell.photoUrl" :src="cell.photoUrl" alt="">
+                                            <span v-else class="era2-no-photo">无照片</span>
+                                        </div>
+                                        <div class="era2-photo-l1">
+                                            <span class="era2-photo-name">{{ cell.name }}</span>
+                                            <span v-if="showSex" class="era2-photo-sex">{{ cell.sex || '未知' }}</span>
+                                            <span class="era2-photo-seat">{{ formatSeatNo(cell.seatNo) }}</span>
+                                        </div>
+                                        <div class="era2-photo-l2">{{ cell.ksh }}</div>
+                                        <div v-if="hasPhotoThirdLine(cell)" class="era2-photo-l3">
+                                            <span class="era2-photo-id">{{ cell.idCard }}</span>
+                                        </div>
+                                        <div v-if="showSignature" class="era2-photo-l4">签名：____________</div>
+                                    </template>
+                                </div>
+                            </div>
+                            <div class="era2-page-footer">第 {{ pageIdx + 1 }} 页 / 共 {{ photoChecklistPages.length }} 页</div>
+                        </section>
+                    </template>
+
+                    <!-- 无照片核对单 -->
+                    <template v-else>
+                        <section v-for="(page, pageIdx) in plainChecklistPages" :key="page.key"
+                                 class="era2-page era2-plain-page" :class="'per-' + plainChecklistPerPage">
+                            <header class="era2-cl-header">
+                                <div class="era2-cl-title">{{ checklistTitle(page) }}</div>
+                                <div class="era2-cl-meta-row">
+                                    <span class="era2-cl-left">考点：{{ page.room.schoolName }}</span>
+                                    <span class="era2-cl-center">考场号：{{ page.room.roomNo }}</span>
+                                    <span class="era2-cl-right">人数：{{ page.room.students.length }}</span>
+                                </div>
+                                <div class="era2-cl-meta-row">
+                                    <span class="era2-cl-left">考试时间：{{ page.room.time || '-' }}</span>
+                                    <span class="era2-cl-right">监考教师：____________________</span>
+                                </div>
+                            </header>
+                            <table class="era2-plain-table">
+                                <colgroup>
+                                    <col v-for="col in plainChecklistColumns" :key="col.key" :style="{width: col.width}">
+                                </colgroup>
+                                <thead>
+                                <tr>
+                                    <th v-for="col in plainChecklistColumns" :key="col.key">{{ col.label }}</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr v-for="s in page.students" :key="s.id">
+                                    <td v-for="col in plainChecklistColumns" :key="col.key">{{ plainCellText(s, col.key) }}</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                            <div class="era2-page-footer">第 {{ pageIdx + 1 }} 页 / 共 {{ plainChecklistPages.length }} 页</div>
+                        </section>
+                    </template>
+                </template>
+
+                <!-- 准考证 -->
+                <template v-else-if="activeTab === '准考证'">
+                    <section v-for="page in ticketPages" :key="page.key"
+                             class="era2-page era2-ticket-page" :class="page.kind === 'pair' ? 'is-pair' : 'is-single'">
+                        <template v-if="page.kind === 'single'">
+                            <era2-ticket :person="page.people[0]" :with-photo="ticketWithPhoto" :compact="false"
+                                         :exam-name="examNameDisplay" :notice="examNoticeText"
+                                         :pad-seat-no="padSeatNo"></era2-ticket>
+                        </template>
+                        <template v-else>
+                            <div class="era2-ticket-half" v-for="(person, hi) in page.people" :key="hi">
+                                <era2-ticket v-if="person" :person="person" :with-photo="ticketWithPhoto" :compact="true"
+                                             :exam-name="examNameDisplay" notice="" :pad-seat-no="padSeatNo"></era2-ticket>
+                            </div>
+                            <div class="era2-ticket-cutline" aria-hidden="true"></div>
+                        </template>
+                    </section>
+                </template>
+
+                <!-- 桌贴 -->
+                <template v-else>
+                    <section v-for="(page, pageIdx) in deskPages" :key="page.key"
+                             class="era2-page era2-desk-page" :class="'desk-' + deskPerPage">
+                        <header class="era2-desk-header">
+                            <div class="era2-desk-header-title">{{ examNameDisplay }}-桌贴</div>
+                            <div class="era2-desk-header-sub">
+                                {{ page.room.schoolName }} · 考场号：{{ page.room.roomNo }} · {{ roomCategoriesText(page.room) }}
+                                <span v-if="page.totalPages > 1"> ｜ 第 {{ page.pageIndex + 1 }}/{{ page.totalPages }} 页</span>
+                            </div>
+                        </header>
+                        <div class="era2-desk-grid" :style="deskGridStyle">
+                            <div v-for="s in page.students" :key="s.id" class="era2-desk-label">
+                                <div class="era2-desk-name">{{ s.name }}</div>
+                                <div class="era2-desk-ksh">{{ s.ksh }}</div>
+                                <div v-if="!hideDeskType" class="era2-desk-cat">{{ s.typeName || s.typeId }}</div>
+                                <div class="era2-desk-room">考场号：{{ s.roomNo }}</div>
+                                <div class="era2-desk-seat">
+                                    <span class="era2-desk-seat-label">座位号</span>
+                                    <span class="era2-desk-seat-no">{{ formatSeatNo(s.seatNo) }}</span>
+                                </div>
+                            </div>
+                            <div v-for="n in emptyDeskSlots(page)" :key="'empty-' + n" class="era2-desk-label era2-desk-empty"></div>
+                        </div>
+                        <div class="era2-page-footer">第 {{ pageIdx + 1 }} 页 / 共 {{ deskPages.length }} 页</div>
+                    </section>
+                </template>
+            </template>
+        </div>
+    </teleport>
+</div>
+
+<!-- 准考证局部模板 -->
+<script type="text/x-template" id="era2-ticket-tpl">
+    <div class="era2-ticket" :class="{'is-compact': compact, 'with-photo': withPhoto, 'no-photo': !withPhoto}">
+        <div class="era2-ticket-header">
+            <div class="era2-ticket-exam">{{ examName }}</div>
+            <div class="era2-ticket-title">考试准考证</div>
+        </div>
+        <div class="era2-ticket-top">
+            <div class="era2-ticket-info">
+                <div class="era2-tinfo-row"><span class="era2-tinfo-label">考生姓名：</span><span class="era2-tinfo-value">{{ person.name }}</span></div>
+                <div class="era2-tinfo-row" v-if="person.className"><span class="era2-tinfo-label">考生班级：</span><span class="era2-tinfo-value">{{ person.className }}</span></div>
+                <div class="era2-tinfo-row"><span class="era2-tinfo-label">准考证号：</span><span class="era2-tinfo-value">{{ person.ksh }}</span></div>
+                <div class="era2-tinfo-row" v-if="person.idCard"><span class="era2-tinfo-label">身份证号：</span><span class="era2-tinfo-value">{{ person.idCard }}</span></div>
+            </div>
+            <div class="era2-ticket-photo" v-if="withPhoto">
+                <img v-if="person.photoUrl" :src="person.photoUrl" alt="">
+                <span v-else class="era2-no-photo">无照片</span>
+            </div>
+        </div>
+        <template v-if="!compact">
+            <table class="era2-ticket-table" v-for="(reg, idx) in person.registrations" :key="idx">
+                <tbody>
+                <tr v-if="reg.schoolNameRaw">
+                    <td class="era2-tk-label">考点：</td>
+                    <td colspan="3">{{ reg.schoolNameRaw }}<span v-if="reg.schoolAddress">（{{ reg.schoolAddress }}）</span></td>
+                </tr>
+                <tr>
+                    <td class="era2-tk-label">考试科目：</td>
+                    <td>{{ subjectText(reg) }}</td>
+                    <td class="era2-tk-label">考试时间：</td>
+                    <td>{{ reg.time || '-' }}</td>
+                </tr>
+                <tr>
+                    <td class="era2-tk-label">考场号：</td>
+                    <td>{{ reg.roomNo }}</td>
+                    <td class="era2-tk-label">座位号：</td>
+                    <td>{{ seatText(reg.seatNo) }}</td>
+                </tr>
+                <tr v-if="reg.remark">
+                    <td class="era2-tk-label">备注：</td>
+                    <td colspan="3" class="era2-tk-remark">{{ reg.remark }}</td>
+                </tr>
+                </tbody>
+            </table>
+        </template>
+        <template v-else>
+            <table class="era2-ticket-table era2-ticket-table-a5" v-for="(reg, idx) in person.registrations" :key="'a5-' + idx">
+                <tbody>
+                <tr v-if="reg.schoolNameRaw">
+                    <td class="era2-tk-label">考点：</td>
+                    <td colspan="3" class="era2-tk-multiline">
+                        <span>{{ reg.schoolNameRaw }}</span><template v-if="reg.schoolAddress"><br><span>{{ reg.schoolAddress }}</span></template>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="era2-tk-label">考试科目：</td>
+                    <td colspan="3">{{ subjectText(reg) }}</td>
+                </tr>
+                <tr>
+                    <td class="era2-tk-label">考试时间：</td>
+                    <td colspan="3">{{ reg.time || '-' }}</td>
+                </tr>
+                <tr>
+                    <td class="era2-tk-label">考场号：</td>
+                    <td>{{ reg.roomNo }}</td>
+                    <td class="era2-tk-label">座位号：</td>
+                    <td>{{ seatText(reg.seatNo) }}</td>
+                </tr>
+                <tr v-if="reg.remark">
+                    <td class="era2-tk-label">备注：</td>
+                    <td colspan="3" class="era2-tk-remark">{{ reg.remark }}</td>
+                </tr>
+                </tbody>
+            </table>
+        </template>
+        <div class="era2-ticket-notice" v-if="notice && !compact">
+            <div class="era2-ticket-notice-title">考生必读</div>
+            <div class="era2-ticket-notice-body">{{ notice }}</div>
+        </div>
+    </div>
+</script>
+
+<script src="../../lib/vue/3.5.20/vue.global.prod.js"></script>
+<script src="../../lib/sheetjs/0.20.3/xlsx.full.min.js"></script>
+<script src="../../lib/jszip/3.10.1/jszip.min.js"></script>
+<script src="./js/models.js"></script>
+<script src="./js/excel-reader.js"></script>
+<script src="./js/validator.js"></script>
+<script src="./js/arranger.js"></script>
+<script src="./js/paginate.js"></script>
+<script src="./js/photo-matcher.js"></script>
+<script src="./js/excel-export.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1100 @@
+/* =========================================================
+   A4 打印视图（屏幕预览与打印共用同一 DOM / 尺寸）
+   ========================================================= */
+
+.era2-print-root {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding: 10px 12px 44px;
+}
+
+.era2-print-root:empty {
+    display: none;
+}
+
+.era2-page {
+    width: 210mm;
+    height: 297mm;
+    min-height: 297mm;
+    box-sizing: border-box;
+    overflow: hidden;
+    position: relative;
+    background: #ffffff;
+    color: #111111;
+    font-family: "Microsoft YaHei", "PingFang SC", "SimSun", Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.35;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+@media screen {
+    .era2-page {
+        box-shadow: 0 0 0 1px #d8deea, 0 10px 34px rgba(28, 42, 76, 0.14);
+    }
+}
+
+.era2-no-photo {
+    color: #aab1be;
+    font-size: 8pt;
+    letter-spacing: 1px;
+    user-select: none;
+}
+
+/* ---------------- 核对单公共头部 ---------------- */
+.era2-photo-page,
+.era2-plain-page {
+    display: flex;
+    flex-direction: column;
+    padding: 5mm 8mm 6mm;
+}
+
+.era2-cl-header {
+    flex: 0 0 auto;
+    min-height: 19mm;
+    margin-bottom: 1.6mm;
+}
+
+.era2-cl-title {
+    text-align: center;
+    font-size: 13.5pt;
+    font-weight: 700;
+    line-height: 1.28;
+    margin-bottom: 1.2mm;
+    word-break: break-word;
+}
+
+.era2-cl-meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 4mm;
+    font-size: 9.2pt;
+    line-height: 1.45;
+    font-weight: 500;
+}
+
+.era2-cl-left {
+    flex: 1 1 0;
+    text-align: left;
+}
+
+.era2-cl-center {
+    flex: 0 0 auto;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.era2-cl-right {
+    flex: 1 1 0;
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* ---------------- 带照片核对单 ---------------- */
+.era2-photo-page {
+    --era2-photo-name-size: 9pt;
+    --era2-photo-ksh-size: 8pt;
+    --era2-photo-id-size: 8pt;
+}
+
+.era2-photo-page.layout-5x6 {
+    --era2-photo-name-size: 9pt;
+    --era2-photo-ksh-size: 8pt;
+    --era2-photo-id-size: 8pt;
+}
+
+.era2-photo-page.layout-4x5 {
+    --era2-photo-name-size: 11pt;
+    --era2-photo-ksh-size: 9.5pt;
+    --era2-photo-id-size: 9.5pt;
+}
+
+.era2-photo-page.layout-5x5 {
+    --era2-photo-name-size: 9.8pt;
+    --era2-photo-ksh-size: 8.8pt;
+    --era2-photo-id-size: 8.8pt;
+}
+
+.era2-photo-page.layout-5x7 {
+    --era2-photo-name-size: 7.6pt;
+    --era2-photo-ksh-size: 6.8pt;
+    --era2-photo-id-size: 6.8pt;
+}
+
+.era2-photo-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--era2-photo-cols, 5), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--era2-photo-rows, 6), minmax(0, 1fr));
+    border-top: 0.25mm solid #777777;
+    border-left: 0.25mm solid #777777;
+}
+
+.era2-photo-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+    min-height: 0;
+    padding: 0.9mm 0.8mm 0.45mm;
+    border-right: 0.25mm solid #777777;
+    border-bottom: 0.25mm solid #777777;
+    box-sizing: border-box;
+    overflow: hidden;
+    position: relative;
+}
+
+.era2-photo-box {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin-bottom: 0.45mm;
+}
+
+.era2-photo-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.era2-photo-cell .era2-no-photo {
+    font-size: 7pt;
+    color: #c0c6d2;
+}
+
+.era2-photo-l1,
+.era2-photo-l2,
+.era2-photo-l3,
+.era2-photo-l4 {
+    flex: 0 0 auto;
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    line-height: 1.22;
+}
+
+.era2-photo-l1 {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 0.8mm;
+    padding: 0 0.3mm;
+    font-size: var(--era2-photo-name-size);
+    font-weight: 700;
+}
+
+.era2-photo-name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.era2-photo-sex {
+    flex: 0 0 auto;
+    font-size: 0.92em;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.era2-photo-seat {
+    margin-left: auto;
+    flex: 0 0 auto;
+    font-size: 1.08em;
+    font-variant-numeric: tabular-nums;
+}
+
+.era2-photo-l2 {
+    text-align: left;
+    padding: 0 0.3mm;
+    font-size: var(--era2-photo-ksh-size);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.05px;
+}
+
+.era2-photo-l3 {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    padding: 0 0.3mm;
+    font-size: var(--era2-photo-id-size);
+    font-variant-numeric: tabular-nums;
+}
+
+.era2-photo-id {
+    white-space: nowrap;
+}
+
+.era2-photo-l4 {
+    text-align: left;
+    padding: 0 0.3mm;
+    font-size: var(--era2-photo-ksh-size);
+    font-weight: 500;
+}
+
+/* ---------------- 无照片核对单 ---------------- */
+.era2-plain-page {
+    --era2-plain-row-h: 8.4mm;
+    --era2-plain-font: 9pt;
+}
+
+.era2-plain-page.per-20 {
+    --era2-plain-row-h: 12.6mm;
+    --era2-plain-font: 11pt;
+}
+
+.era2-plain-page.per-25 {
+    --era2-plain-row-h: 10.1mm;
+    --era2-plain-font: 10pt;
+}
+
+.era2-plain-page.per-30 {
+    --era2-plain-row-h: 8.4mm;
+    --era2-plain-font: 9pt;
+}
+
+.era2-plain-page.per-35 {
+    --era2-plain-row-h: 7.2mm;
+    --era2-plain-font: 8pt;
+}
+
+.era2-plain-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: var(--era2-plain-font);
+}
+
+.era2-plain-table th,
+.era2-plain-table td {
+    border: 0.25mm solid #555555;
+    padding: 0 1mm;
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.15;
+}
+
+.era2-plain-table thead th {
+    height: 7.5mm;
+    font-weight: 700;
+    background: #f2f2f2;
+}
+
+.era2-plain-table tbody td {
+    height: var(--era2-plain-row-h);
+}
+
+/* ---------------- 准考证 ---------------- */
+.era2-ticket-page {
+    padding: 0;
+    background: #ffffff;
+}
+
+.era2-ticket-page.is-single {
+    display: block;
+}
+
+.era2-ticket-page.is-pair {
+    width: 297mm;
+    min-width: 297mm;
+    height: 210mm;
+    min-height: 210mm;
+    display: flex;
+    flex-direction: row;
+    page: era2-landscape;
+}
+
+.era2-ticket-half {
+    width: 148.5mm;
+    flex: 0 0 148.5mm;
+    height: 210mm;
+    overflow: hidden;
+    box-sizing: border-box;
+    position: relative;
+}
+
+.era2-ticket-cutline {
+    position: absolute;
+    left: 148.5mm;
+    top: 4mm;
+    bottom: 4mm;
+    border-left: 1px dashed #9a9a9a;
+    pointer-events: none;
+}
+
+.era2-ticket {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 14mm 12mm 10mm;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    color: #111111;
+    font-family: "Microsoft YaHei", "PingFang SC", "SimSun", Arial, sans-serif;
+}
+
+.era2-ticket-header {
+    text-align: center;
+    margin-bottom: 7mm;
+    flex: 0 0 auto;
+}
+
+.era2-ticket-exam {
+    font-size: 16.5pt;
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: pre-line;
+    margin-bottom: 1.5mm;
+}
+
+.era2-ticket-title {
+    font-size: 20pt;
+    font-weight: 700;
+    letter-spacing: 2px;
+    line-height: 1.3;
+}
+
+.era2-ticket-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6mm;
+    margin-bottom: 6mm;
+    flex: 0 0 auto;
+}
+
+.era2-ticket-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3.4mm;
+    padding-top: 1mm;
+}
+
+.era2-tinfo-row {
+    display: flex;
+    align-items: baseline;
+    font-size: 11pt;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.era2-tinfo-label {
+    font-weight: 700;
+    flex: 0 0 auto;
+}
+
+.era2-tinfo-value {
+    font-size: 12.5pt;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.era2-ticket-photo {
+    flex: 0 0 auto;
+    width: 30mm;
+    height: 40mm;
+    border: 0.3mm solid #b9b9b9;
+    padding: 1mm;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.era2-ticket-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.era2-ticket-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 4mm;
+    font-size: 10.5pt;
+    flex: 0 0 auto;
+}
+
+.era2-ticket-table:last-of-type {
+    margin-bottom: 0;
+}
+
+.era2-ticket-table td {
+    border: 0.3mm solid #333333;
+    padding: 1.5mm 1.6mm;
+    vertical-align: middle;
+    line-height: 1.3;
+    word-break: break-word;
+}
+
+.era2-ticket-table .era2-tk-label {
+    font-weight: 700;
+    width: 16%;
+    text-align: right;
+    white-space: nowrap;
+    background: #fafafa;
+}
+
+.era2-tk-remark {
+    text-align: left;
+}
+
+.era2-ticket-notice {
+    margin-top: 6mm;
+    border-top: 0.5mm solid #333333;
+    padding-top: 3mm;
+    flex: 0 1 auto;
+    overflow: hidden;
+}
+
+.era2-ticket-notice-title {
+    font-size: 12pt;
+    font-weight: 700;
+    margin-bottom: 1.6mm;
+}
+
+.era2-ticket-notice-body {
+    font-size: 8.8pt;
+    line-height: 1.62;
+    white-space: pre-line;
+    color: #222222;
+}
+
+/* 紧凑版准考证（2 人/页，A5 竖版：148.5mm × 210mm；字号与单人页完全一致，仅压缩间距与照片尺寸） */
+.era2-ticket.is-compact {
+    padding: 4.5mm 6mm 4mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-header {
+    margin-bottom: 2.2mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-exam {
+    font-size: 16.5pt;
+    line-height: 1.22;
+    margin-bottom: 0.8mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-title {
+    font-size: 20pt;
+    line-height: 1.2;
+    letter-spacing: 2px;
+}
+
+.era2-ticket.is-compact .era2-ticket-top {
+    gap: 3mm;
+    margin-bottom: 2mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-info {
+    gap: 1.3mm;
+    padding-top: 0;
+}
+
+.era2-ticket.is-compact .era2-tinfo-row {
+    font-size: 11pt;
+    line-height: 1.3;
+}
+
+.era2-ticket.is-compact .era2-tinfo-value {
+    font-size: 12.5pt;
+}
+
+.era2-ticket.is-compact .era2-ticket-photo {
+    width: 25mm;
+    height: 33mm;
+    padding: 0.6mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-table {
+    font-size: 10.5pt;
+    margin-bottom: 1.4mm;
+}
+
+.era2-ticket.is-compact .era2-ticket-table td {
+    padding: 0.48mm 0.9mm;
+    line-height: 1.25;
+}
+
+.era2-ticket.is-compact .era2-ticket-table .era2-tk-label {
+    width: 19%;
+    padding-left: 0.4mm;
+    padding-right: 0.6mm;
+}
+
+.era2-ticket-table-a5 .era2-tk-multiline {
+    white-space: normal;
+    line-height: 1.28;
+}
+
+/* ---------------- 桌贴 ---------------- */
+.era2-desk-page {
+    display: flex;
+    flex-direction: column;
+    padding: 4mm 5mm 5mm;
+    --era2-d-name: 12pt;
+    --era2-d-ksh: 9pt;
+    --era2-d-cat: 8.5pt;
+    --era2-d-seat-label: 7.5pt;
+    --era2-d-seat: 18pt;
+    --era2-d-row-gap: 3mm;
+}
+
+.era2-desk-page.desk-30 {
+    --era2-d-name: 12pt;
+    --era2-d-ksh: 9pt;
+    --era2-d-cat: 8.5pt;
+    --era2-d-seat-label: 7.5pt;
+    --era2-d-seat: 18pt;
+}
+
+.era2-desk-page.desk-25 {
+    --era2-d-name: 10.5pt;
+    --era2-d-ksh: 8pt;
+    --era2-d-cat: 8pt;
+    --era2-d-seat-label: 6pt;
+    --era2-d-seat: 18pt;
+}
+
+.era2-desk-page.desk-20 {
+    --era2-d-name: 12.5pt;
+    --era2-d-ksh: 9pt;
+    --era2-d-cat: 8.5pt;
+    --era2-d-seat-label: 6.5pt;
+    --era2-d-seat: 22pt;
+}
+
+.era2-desk-page.desk-15 {
+    --era2-d-name: 16pt;
+    --era2-d-ksh: 11pt;
+    --era2-d-cat: 10pt;
+    --era2-d-seat-label: 9pt;
+    --era2-d-seat: 28pt;
+}
+
+.era2-desk-page.desk-10 {
+    --era2-d-name: 15pt;
+    --era2-d-ksh: 10.5pt;
+    --era2-d-cat: 10pt;
+    --era2-d-seat-label: 8.5pt;
+    --era2-d-seat: 22pt;
+}
+
+.era2-desk-page.desk-15x1 {
+    --era2-d-name: 13pt;
+    --era2-d-ksh: 9.5pt;
+    --era2-d-cat: 9pt;
+    --era2-d-seat-label: 8pt;
+    --era2-d-seat: 20pt;
+}
+
+.era2-desk-page.desk-18 {
+    --era2-d-name: 12pt;
+    --era2-d-ksh: 9pt;
+    --era2-d-cat: 8.5pt;
+    --era2-d-seat-label: 7.5pt;
+    --era2-d-seat: 18pt;
+}
+
+.era2-desk-page.desk-20x1 {
+    --era2-d-name: 12pt;
+    --era2-d-ksh: 8.5pt;
+    --era2-d-cat: 8pt;
+    --era2-d-seat-label: 7pt;
+    --era2-d-seat: 17pt;
+}
+
+/* 2 列布局（2×10 / 2×15 / 2×18 / 2×20）：左侧姓名+信息，右侧座位号纵跨两行 */
+.era2-desk-page.desk-2x10 {
+    --era2-d-name: 15pt;
+    --era2-d-ksh: 10.5pt;
+    --era2-d-cat: 9.5pt;
+    --era2-d-seat-label: 8.5pt;
+    --era2-d-seat: 24pt;
+}
+
+.era2-desk-page.desk-2x15 {
+    --era2-d-name: 12.5pt;
+    --era2-d-ksh: 9pt;
+    --era2-d-cat: 8.5pt;
+    --era2-d-seat-label: 7.5pt;
+    --era2-d-seat: 18pt;
+}
+
+.era2-desk-page.desk-2x18 {
+    --era2-d-name: 11.5pt;
+    --era2-d-ksh: 8.5pt;
+    --era2-d-cat: 8pt;
+    --era2-d-seat-label: 7pt;
+    --era2-d-seat: 17pt;
+}
+
+.era2-desk-page.desk-2x20 {
+    --era2-d-name: 11pt;
+    --era2-d-ksh: 8pt;
+    --era2-d-cat: 7.5pt;
+    --era2-d-seat-label: 6.5pt;
+    --era2-d-seat: 16pt;
+}
+
+.era2-desk-header {
+    flex: 0 0 auto;
+    text-align: center;
+    margin-bottom: 1.6mm;
+    line-height: 1.3;
+}
+
+.era2-desk-header-title {
+    font-size: 10.5pt;
+    font-weight: 700;
+    white-space: pre-line;
+}
+
+.era2-desk-header-sub {
+    font-size: 8.8pt;
+    margin-top: 0.4mm;
+}
+
+.era2-desk-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--era2-desk-cols, 3), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--era2-desk-rows, 10), minmax(0, 1fr));
+    row-gap: var(--era2-d-row-gap, 3mm);
+    column-gap: 0;
+}
+
+/* 无外边框；内部分隔为淡虚线；行间单条虚线颜色比格内虚线更深 */
+.era2-desk-label {
+    box-sizing: border-box;
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 1.1mm 1.3mm;
+    background: #ffffff;
+    border-right: 0.22mm dashed #c4c4c4;
+    border-bottom: 0.25mm dashed #858585;
+}
+
+.era2-desk-empty {
+    background: transparent;
+    border: none !important;
+}
+
+/* 共用元素 grid 区域 */
+.era2-desk-name {
+    grid-area: name;
+    min-width: 0;
+    font-size: var(--era2-d-name);
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.era2-desk-ksh {
+    grid-area: ksh;
+    min-width: 0;
+    font-size: var(--era2-d-ksh);
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    font-family: Consolas, "Courier New", monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.era2-desk-cat,
+.era2-desk-room {
+    grid-area: cat;
+    min-width: 0;
+    font-size: var(--era2-d-cat);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.era2-desk-room {
+    grid-area: room;
+}
+
+.era2-desk-seat {
+    grid-area: seat;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.era2-desk-seat-label {
+    font-size: var(--era2-d-seat-label);
+    color: #333333;
+    margin-bottom: 0.4mm;
+    white-space: nowrap;
+}
+
+.era2-desk-seat-no {
+    font-size: var(--era2-d-seat);
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- 3×10（30人）与 3×5（15人）：保持原布局（姓名+准考证号在上，类别/考场号在左下，座位号在右下） ---- */
+.era2-desk-page.desk-30 .era2-desk-label,
+.era2-desk-page.desk-15 .era2-desk-label {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "name ksh" "cat seat" "room seat";
+    column-gap: 1mm;
+}
+
+.era2-desk-page.desk-30 .era2-desk-name,
+.era2-desk-page.desk-15 .era2-desk-name {
+    padding-bottom: 0.6mm;
+    border-bottom: 0.2mm dashed #c8c8c8;
+}
+
+.era2-desk-page.desk-30 .era2-desk-ksh,
+.era2-desk-page.desk-15 .era2-desk-ksh {
+    align-self: end;
+    justify-self: end;
+    padding-bottom: 0.6mm;
+    border-bottom: 0.2mm dashed #c8c8c8;
+}
+
+.era2-desk-page.desk-30 .era2-desk-cat,
+.era2-desk-page.desk-15 .era2-desk-cat {
+    align-self: center;
+}
+
+.era2-desk-page.desk-30 .era2-desk-room,
+.era2-desk-page.desk-15 .era2-desk-room {
+    align-self: end;
+}
+
+.era2-desk-page.desk-30 .era2-desk-seat,
+.era2-desk-page.desk-15 .era2-desk-seat {
+    justify-self: end;
+    padding-left: 1mm;
+}
+
+/* ---- 5×5（25人）与 4×5（20人）：座位号放在姓名行，姓名行拉高 ---- */
+.era2-desk-page.desk-25 .era2-desk-label,
+.era2-desk-page.desk-20 .era2-desk-label {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas: "name seat" "ksh ksh" "cat cat" "room room";
+    column-gap: 1.2mm;
+    row-gap: 1.2mm;
+    align-content: space-around;
+    padding: 1.2mm 1.3mm;
+}
+
+.era2-desk-page.desk-25 .era2-desk-name,
+.era2-desk-page.desk-20 .era2-desk-name {
+    align-self: center;
+    line-height: 1.45;
+    padding: 0.6mm 0 0.9mm;
+    border-bottom: 0.2mm dashed #c8c8c8;
+}
+
+.era2-desk-page.desk-25 .era2-desk-seat,
+.era2-desk-page.desk-20 .era2-desk-seat {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0.6mm;
+    padding: 0.6mm 0 0.9mm;
+    border-bottom: 0.2mm dashed #c8c8c8;
+}
+
+.era2-desk-page.desk-25 .era2-desk-seat-label,
+.era2-desk-page.desk-20 .era2-desk-seat-label {
+    margin-bottom: 0;
+}
+
+/* ---- 1列×10行 / 1列×15行：宽行一行排列 ---- */
+.era2-desk-page.desk-10 .era2-desk-label,
+.era2-desk-page.desk-15x1 .era2-desk-label,
+.era2-desk-page.desk-18 .era2-desk-label,
+.era2-desk-page.desk-20x1 .era2-desk-label {
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    grid-template-areas: "name seat ksh cat room";
+    align-items: center;
+    column-gap: 4mm;
+    padding: 1mm 2.5mm;
+}
+
+.era2-desk-page.desk-10 .era2-desk-seat,
+.era2-desk-page.desk-15x1 .era2-desk-seat,
+.era2-desk-page.desk-18 .era2-desk-seat,
+.era2-desk-page.desk-20x1 .era2-desk-seat {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 1mm;
+}
+
+.era2-desk-page.desk-10 .era2-desk-seat-label,
+.era2-desk-page.desk-15x1 .era2-desk-seat-label,
+.era2-desk-page.desk-18 .era2-desk-seat-label,
+.era2-desk-page.desk-20x1 .era2-desk-seat-label {
+    margin-bottom: 0;
+}
+
+.era2-desk-page.desk-10 .era2-desk-cat,
+.era2-desk-page.desk-15x1 .era2-desk-cat,
+.era2-desk-page.desk-18 .era2-desk-cat,
+.era2-desk-page.desk-20x1 .era2-desk-cat,
+.era2-desk-page.desk-10 .era2-desk-room,
+.era2-desk-page.desk-15x1 .era2-desk-room,
+.era2-desk-page.desk-18 .era2-desk-room,
+.era2-desk-page.desk-20x1 .era2-desk-room {
+    justify-self: start;
+}
+
+.era2-desk-page.desk-10 .era2-desk-room,
+.era2-desk-page.desk-15x1 .era2-desk-room,
+.era2-desk-page.desk-18 .era2-desk-room,
+.era2-desk-page.desk-20x1 .era2-desk-room {
+    justify-self: end;
+}
+
+/* ---- 2列×N行：姓名行 + 信息行（准考证号/类别/考场号），右侧座位号纵跨两行 ---- */
+.era2-desk-page.desk-2x10 .era2-desk-label,
+.era2-desk-page.desk-2x15 .era2-desk-label,
+.era2-desk-page.desk-2x18 .era2-desk-label,
+.era2-desk-page.desk-2x20 .era2-desk-label {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    grid-template-areas:
+        "name name name seat"
+        "ksh cat room seat";
+    column-gap: 1.5mm;
+    row-gap: 0.4mm;
+    align-content: center;
+    align-items: baseline;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-label {
+    padding: 1.5mm 2mm;
+    column-gap: 2.2mm;
+    row-gap: 0.8mm;
+}
+
+.era2-desk-page.desk-2x15 .era2-desk-label {
+    padding: 1mm 1.6mm;
+}
+
+.era2-desk-page.desk-2x18 .era2-desk-label {
+    padding: 0.8mm 1.4mm;
+}
+
+.era2-desk-page.desk-2x20 .era2-desk-label {
+    padding: 0.6mm 1.2mm;
+    column-gap: 1.2mm;
+    row-gap: 0.3mm;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-name,
+.era2-desk-page.desk-2x15 .era2-desk-name,
+.era2-desk-page.desk-2x18 .era2-desk-name,
+.era2-desk-page.desk-2x20 .era2-desk-name {
+    grid-column: 1 / span 3;
+    grid-row: 1;
+    padding-bottom: 0.35mm;
+    border-bottom: 0.2mm dashed #c8c8c8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-ksh,
+.era2-desk-page.desk-2x15 .era2-desk-ksh,
+.era2-desk-page.desk-2x18 .era2-desk-ksh,
+.era2-desk-page.desk-2x20 .era2-desk-ksh {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-cat,
+.era2-desk-page.desk-2x15 .era2-desk-cat,
+.era2-desk-page.desk-2x18 .era2-desk-cat,
+.era2-desk-page.desk-2x20 .era2-desk-cat {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-room,
+.era2-desk-page.desk-2x15 .era2-desk-room,
+.era2-desk-page.desk-2x18 .era2-desk-room,
+.era2-desk-page.desk-2x20 .era2-desk-room {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-seat,
+.era2-desk-page.desk-2x15 .era2-desk-seat,
+.era2-desk-page.desk-2x18 .era2-desk-seat,
+.era2-desk-page.desk-2x20 .era2-desk-seat {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 1mm;
+    justify-self: end;
+    align-self: center;
+    padding-left: 1mm;
+}
+
+.era2-desk-page.desk-2x10 .era2-desk-seat-label,
+.era2-desk-page.desk-2x15 .era2-desk-seat-label,
+.era2-desk-page.desk-2x18 .era2-desk-seat-label,
+.era2-desk-page.desk-2x20 .era2-desk-seat-label {
+    margin-bottom: 0;
+}
+
+/* 隐藏外边框：去掉每行最右与最后一行格子的右/下分隔线 */
+.era2-desk-page.desk-30 .era2-desk-label:nth-child(3n),
+.era2-desk-page.desk-15 .era2-desk-label:nth-child(3n),
+.era2-desk-page.desk-25 .era2-desk-label:nth-child(5n),
+.era2-desk-page.desk-20 .era2-desk-label:nth-child(4n),
+.era2-desk-page.desk-10 .era2-desk-label,
+.era2-desk-page.desk-15x1 .era2-desk-label,
+.era2-desk-page.desk-18 .era2-desk-label,
+.era2-desk-page.desk-20x1 .era2-desk-label,
+.era2-desk-page.desk-2x10 .era2-desk-label:nth-child(2n),
+.era2-desk-page.desk-2x15 .era2-desk-label:nth-child(2n),
+.era2-desk-page.desk-2x18 .era2-desk-label:nth-child(2n),
+.era2-desk-page.desk-2x20 .era2-desk-label:nth-child(2n) {
+    border-right: none;
+}
+
+.era2-desk-page.desk-30 .era2-desk-label:nth-child(n+28),
+.era2-desk-page.desk-25 .era2-desk-label:nth-child(n+21),
+.era2-desk-page.desk-20 .era2-desk-label:nth-child(n+17),
+.era2-desk-page.desk-15 .era2-desk-label:nth-child(n+13),
+.era2-desk-page.desk-10 .era2-desk-label:nth-child(n+10),
+.era2-desk-page.desk-15x1 .era2-desk-label:nth-child(n+15),
+.era2-desk-page.desk-18 .era2-desk-label:nth-child(n+18),
+.era2-desk-page.desk-20x1 .era2-desk-label:nth-child(n+20),
+.era2-desk-page.desk-2x10 .era2-desk-label:nth-child(n+19),
+.era2-desk-page.desk-2x15 .era2-desk-label:nth-child(n+29),
+.era2-desk-page.desk-2x18 .era2-desk-label:nth-child(n+35),
+.era2-desk-page.desk-2x20 .era2-desk-label:nth-child(n+39) {
+    border-bottom: none;
+}
+
+.era2-page-footer {
+    position: absolute;
+    right: 8mm;
+    bottom: 2mm;
+    font-size: 7pt;
+    line-height: 1;
+    color: #333333;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.era2-desk-page .era2-page-footer {
+    right: 5mm;
+    bottom: 1.4mm;
+}
+
+/* =========================================================
+   打印：只保留 #era2-print-root，彻底隐藏页面功能区域与插件浮层
+   ========================================================= */
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 0;
+    }
+
+    @page era2-landscape {
+        size: A4 landscape;
+        margin: 0;
+    }
+
+    html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: 210mm !important;
+        height: auto !important;
+    }
+
+    body > :not(#era2-print-root) {
+        display: none !important;
+    }
+
+    #era2-print-root {
+        display: block !important;
+        position: static !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        width: auto !important;
+        height: auto !important;
+        break-before: avoid !important;
+        page-break-before: avoid !important;
+    }
+
+    .era2-page {
+        margin: 0 !important;
+        box-shadow: none !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        break-after: page;
+        page-break-after: always;
+    }
+
+    .era2-page:first-child {
+        break-before: auto !important;
+        page-break-before: auto !important;
+    }
+
+    .era2-page:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    .era2-photo-cell,
+    .era2-plain-table tr,
+    .era2-ticket,
+    .era2-ticket-table tr,
+    .era2-desk-label {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+}
