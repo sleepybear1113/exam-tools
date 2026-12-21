@@ -83,7 +83,7 @@
                 {
                     label: "下午  学考",
                     subjects: [
-                        { key: "wl_xk", fieldKey: "wl", name: "学考物理", headerName: "(学)物理", time: "13:30-14:30", kszl: "学考" },
+                        { key: "wl_xk", fieldKey: "wl", name: "学考物理", headerName: "(学)物理", time: "14:00-15:00", kszl: "学考" },
                         { key: "zz_xk", fieldKey: "zz", name: "学考政治", headerName: "(学)政治", time: "16:00-17:00", kszl: "学考" }
                     ]
                 }
